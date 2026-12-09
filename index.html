@@ -31,8 +31,9 @@ a{color:var(--p)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 // ===== ISI DUA BARIS INI (Supabase > Project Settings > API) =====
-const SB_URL='https://hcbsxcgdhdjbofyhwldc.supabase.co', SB_KEY='sb_publishable_NbeZV3O8rS3chRvE3FczNw_PRjHNIN6';
+const SB_URL='https://GANTI.supabase.co', SB_KEY='GANTI_ANON_KEY';
 // =================================================================
+const REC=location.hash.includes('type=recovery');
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -90,7 +91,22 @@ const done=()=>{commit();render();sync().then(pull).then(rr)};
 function loginView(msg){
   app.innerHTML=`<div class="card"><h2>Absensi Lapangan</h2><input id="em" type="email" placeholder="Email" autocomplete="username">
   <input id="pw" type="password" placeholder="Kata sandi" autocomplete="current-password"><p class="w">${esc(msg||'')}</p>
-  <button onclick="login()">Masuk</button></div>`}
+  <div class="row"><button onclick="login()">Masuk</button><button class="g" onclick="forgot()">Lupa password?</button></div></div>`}
+async function forgot(){
+  const e=$('#em').value.trim();if(!e)return alert('Isi email dulu, lalu tekan Lupa password.');
+  const r=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});
+  alert(r.error?'Gagal: '+r.error.message:'Jika email terdaftar, tautan reset sudah dikirim. Cek kotak masuk dan folder spam.')}
+function recoveryView(msg){
+  app.innerHTML=`<div class="card"><h2>Buat password baru</h2><input id="np" type="password" placeholder="Password baru (min. 8 karakter)" autocomplete="new-password">
+  <input id="np2" type="password" placeholder="Ulangi password baru" autocomplete="new-password"><p class="w">${esc(msg||'')}</p><button onclick="setPass(1)">Simpan password</button></div>`}
+async function setPass(rec){
+  const a=$('#np').value,b=$('#np2').value,show=m=>rec?recoveryView(m):alert(m);
+  if(a.length<8)return show('Minimal 8 karakter.');
+  if(a!==b)return show('Pengulangan password tidak sama.');
+  const r=await sb.auth.updateUser({password:a});
+  if(r.error)return show('Gagal: '+r.error.message);
+  if(rec){history.replaceState(null,'',location.pathname);location.reload()}
+  else{alert('Password berhasil diganti.');$('#np').value='';$('#np2').value=''}}
 async function login(){
   const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});
   if(r.error)return loginView('Email atau kata sandi salah, atau tidak ada internet.');init()}
@@ -98,9 +114,10 @@ async function logout(){await sb.auth.signOut().catch(()=>{});localStorage.remov
 const catOpts=cur=>{const l=[...(C.cats||[])];if(cur&&!l.includes(cur))l.push(cur);return l.map(k=>`<option ${k===cur?'selected':''}>${esc(k)}</option>`).join('')};
 const drawer=()=>`<div class="ov" id="ov" onclick="prof(0)"></div><aside class="dr" id="dr" aria-label="Profil"><b>Profil</b>
 <p class="m">Akun yang dipakai</p><div>${esc(me.email||'-')}</div>
-<p class="m">Versi aplikasi: 7</p><p class="m">Nama lengkap</p><input id="pn" value="${esc(me.name)}">
+<p class="m">Versi aplikasi: 8</p><p class="m">Nama lengkap</p><input id="pn" value="${esc(me.name)}">
 ${me.role==='admin'?'':`<p class="m">Kategori karyawan</p><select id="pk"><option value="">Pilih kategori</option>${catOpts(me.kategori)}</select>`}
-<div class="row"><button onclick="saveProf()">Simpan</button><button class="g" onclick="logout()">Keluar</button></div></aside>`;
+<p class="m">Ganti password</p><input id="np" type="password" placeholder="Password baru (min. 8 karakter)" autocomplete="new-password"><input id="np2" type="password" placeholder="Ulangi password baru" autocomplete="new-password"><button class="g" onclick="setPass(0)">Ganti password</button>
+<div class="row" style="margin-top:12px"><button onclick="saveProf()">Simpan</button><button class="g" onclick="logout()">Keluar</button></div></aside>`;
 const prof=o=>{$('#dr').classList.toggle('o',!!o);$('#ov').classList.toggle('o',!!o)};
 async function saveProf(){
   if(!navigator.onLine)return alert('Perlu internet untuk menyimpan profil.');
@@ -242,6 +259,7 @@ async function delHosp(id){if(confirm('Hapus RS ini?')){await sb.from('hospitals
 const render=()=>!me?loginView():me.role==='admin'?adminView():empView();
 async function init(){
   const {data:{session}}=await sb.auth.getSession();
+  if(session&&REC)return recoveryView();
   if(!session)return loginView();
   me=ls('me');
   if(navigator.onLine){const r=await sb.from('profiles').select('*').eq('id',session.user.id).single();if(r.data){me=r.data;ls('me',me)}}
