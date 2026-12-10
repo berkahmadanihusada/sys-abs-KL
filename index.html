@@ -29,10 +29,10 @@ a{color:var(--p)}
 <body><main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js"></script>
 <script>
-// ===== ISI DUA BARIS INI (Supabase > Project Settings > API) =====
-const SB_URL='https://hcbsxcgdhdjbofyhwldc.supabase.co', SB_KEY='sb_publishable_NbeZV3O8rS3chRvE3FczNw_PRjHNIN6';
-// =================================================================
+if(typeof SB_URL==='undefined'){document.getElementById('app').innerHTML='<div class="card"><b>File config.js tidak ditemukan.</b><p>Unggah config.js ke folder yang sama dengan index.html.</p></div>';throw new Error('config.js tidak ada')}
+const REC=location.hash.includes('type=recovery');
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -90,7 +90,31 @@ const done=()=>{commit();render();sync().then(pull).then(rr)};
 function loginView(msg){
   app.innerHTML=`<div class="card"><h2>Absensi Lapangan</h2><input id="em" type="email" placeholder="Email" autocomplete="username">
   <input id="pw" type="password" placeholder="Kata sandi" autocomplete="current-password"><p class="w">${esc(msg||'')}</p>
-  <button onclick="login()">Masuk</button></div>`}
+  <div class="row"><button onclick="login()">Masuk</button><button class="g" onclick="forgot()">Lupa password?</button><button class="g" onclick="diag()">Tes koneksi</button></div></div>`}
+async function diag(){
+  const o=[],t=async(n,f)=>{try{o.push(n+': '+await f())}catch(e){o.push(n+': GAGAL ('+e.message+')')}};
+  await t('Versi aplikasi',async()=>'13');
+  await t('Alamat (SB_URL)',async()=>SB_URL.replace('https://',''));
+  await t('Jenis kunci',async()=>{try{return JSON.parse(atob(SB_KEY.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role+' ('+SB_KEY.length+' karakter)'}catch(e){return 'bukan JWT: '+SB_KEY.slice(0,12)+'... ('+SB_KEY.length+' karakter)'}});
+  await t('Server auth',async()=>'status '+(await fetch(SB_URL+'/auth/v1/health',{headers:{apikey:SB_KEY}})).status);
+  await t('Database',async()=>{const r=await sb.from('hospitals').select('id').limit(1);return r.error?r.error.message+' ['+(r.error.code||r.status)+']':'OK'});
+  await t('Sesi login',async()=>(await sb.auth.getSession()).data.session?'ada':'tidak ada');
+  alert(o.join('\n'))}
+async function forgot(){
+  const e=$('#em').value.trim();if(!e)return alert('Isi email dulu, lalu tekan Lupa password.');
+  let r;try{r=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname})}catch(x){r={error:x}}
+  alert(r.error?(/fetch|network/i.test(r.error.message)?'Email reset belum bisa dikirim sekarang. Hubungi atasan untuk mengatur ulang password.':'Gagal: '+r.error.message):'Jika email terdaftar, tautan reset sudah dikirim. Cek kotak masuk dan folder spam.')}
+function recoveryView(msg){
+  app.innerHTML=`<div class="card"><h2>Buat password baru</h2><input id="np" type="password" placeholder="Password baru (min. 8 karakter)" autocomplete="new-password">
+  <input id="np2" type="password" placeholder="Ulangi password baru" autocomplete="new-password"><p class="w">${esc(msg||'')}</p><button onclick="setPass(1)">Simpan password</button></div>`}
+async function setPass(rec){
+  const a=$('#np').value,b=$('#np2').value,show=m=>rec?recoveryView(m):alert(m);
+  if(a.length<8)return show('Minimal 8 karakter.');
+  if(a!==b)return show('Pengulangan password tidak sama.');
+  const r=await sb.auth.updateUser({password:a});
+  if(r.error)return show('Gagal: '+r.error.message);
+  if(rec){history.replaceState(null,'',location.pathname);location.reload()}
+  else{alert('Password berhasil diganti.');$('#np').value='';$('#np2').value=''}}
 async function login(){
   const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});
   if(r.error)return loginView('Email atau kata sandi salah, atau tidak ada internet.');init()}
@@ -98,9 +122,10 @@ async function logout(){await sb.auth.signOut().catch(()=>{});localStorage.remov
 const catOpts=cur=>{const l=[...(C.cats||[])];if(cur&&!l.includes(cur))l.push(cur);return l.map(k=>`<option ${k===cur?'selected':''}>${esc(k)}</option>`).join('')};
 const drawer=()=>`<div class="ov" id="ov" onclick="prof(0)"></div><aside class="dr" id="dr" aria-label="Profil"><b>Profil</b>
 <p class="m">Akun yang dipakai</p><div>${esc(me.email||'-')}</div>
-<p class="m">Versi aplikasi: 7</p><p class="m">Nama lengkap</p><input id="pn" value="${esc(me.name)}">
+<p class="m">Versi aplikasi: 13</p><p class="m">Nama lengkap</p><input id="pn" value="${esc(me.name)}">
 ${me.role==='admin'?'':`<p class="m">Kategori karyawan</p><select id="pk"><option value="">Pilih kategori</option>${catOpts(me.kategori)}</select>`}
-<div class="row"><button onclick="saveProf()">Simpan</button><button class="g" onclick="logout()">Keluar</button></div></aside>`;
+<p class="m">Ganti password</p><input id="np" type="password" placeholder="Password baru (min. 8 karakter)" autocomplete="new-password"><input id="np2" type="password" placeholder="Ulangi password baru" autocomplete="new-password"><button class="g" onclick="setPass(0)">Ganti password</button>
+<div class="row" style="margin-top:12px"><button onclick="saveProf()">Simpan</button><button class="g" onclick="logout()">Keluar</button><button class="g" onclick="diag()">Tes koneksi</button></div></aside>`;
 const prof=o=>{$('#dr').classList.toggle('o',!!o);$('#ov').classList.toggle('o',!!o)};
 async function saveProf(){
   if(!navigator.onLine)return alert('Perlu internet untuk menyimpan profil.');
@@ -186,7 +211,7 @@ async function aToday(){
   const d=day();
   const [p,a,v]=await Promise.all([sb.from('profiles').select('id,name,kategori').eq('role','karyawan').eq('active',true).order('name'),
     sb.from('attendance').select('*,profiles(name,kategori)').eq('day',d),sb.from('visits').select('*,profiles(name,kategori),hospitals(name)').eq('day',d).order('ci_at')]);
-  if(p.error)return $('#ac').innerHTML='<p class="w">Gagal memuat. Periksa koneksi.</p>';
+  if(p.error)return $('#ac').innerHTML='<p class="w">Gagal memuat: '+esc(p.error.message)+'. Jika tertulis "Failed to fetch", server Supabase tidak terjangkau dari jaringan ini.</p>';
   const rows=p.data.map(u=>{const x=(a.data||[]).find(y=>y.user_id===u.id)||{},n=(v.data||[]).filter(y=>y.user_id===u.id);
     const s=x.out_at?'Sudah pulang':(x.in_at||x.in_source||n.some(y=>y.ci_at))?'Sedang kerja':'Belum absen';
     return `<tr><td>${esc(u.name)+kat(u)}</td><td>${s}</td><td>${x.in_at?hm(x.in_at):(x.in_source==='fingerprint'?'fingerprint':'-')}</td><td>${hm(x.out_at)}</td><td>${n.length}</td><td class="w">${flagA(x)}</td></tr>`}).join('');
@@ -219,9 +244,16 @@ async function aEmp(){
   $('#ac').innerHTML=`<div class="card"><b>Daftar kategori</b><p class="m">Karyawan memilih kategorinya sendiri dari daftar ini. Hanya atasan yang bisa menambah atau menghapus.</p>
   <div class="row">${cats.map(k=>`<span>${esc(k)} <button class="g" data-k="${esc(k)}" onclick="delCat(this.dataset.k)">Hapus</button></span>`).join('')||'<span class="m">Belum ada kategori.</span>'}</div>
   <div class="row"><input id="nc" placeholder="Kategori baru (misal: Marketing)"><button onclick="addCat()">Tambah</button></div></div>
-  <div class="card sc"><table><tr><th>Nama</th><th>Kategori</th><th>Fingerprint</th><th>Aktif</th><th></th></tr>${(r.data||[]).map(u=>`<tr><td><input id="n${u.id}" value="${esc(u.name)}"></td><td><select id="k${u.id}">${opt(u.kategori)}</select></td><td><input type="checkbox" id="f${u.id}" ${u.pakai_fp!==false?'checked':''}></td><td><input type="checkbox" id="a${u.id}" ${u.active?'checked':''}></td><td><button onclick="saveEmp('${u.id}')">Simpan</button></td></tr>`).join('')||'<tr><td class="m">Belum ada karyawan.</td></tr>'}</table></div>`}
+  <div class="card sc"><table><tr><th>Nama</th><th>Kategori</th><th>Fingerprint</th><th>Aktif</th><th></th></tr>${(r.data||[]).map(u=>`<tr><td><input id="n${u.id}" value="${esc(u.name)}"></td><td><select id="k${u.id}">${opt(u.kategori)}</select></td><td><input type="checkbox" id="f${u.id}" ${u.pakai_fp!==false?'checked':''}></td><td><input type="checkbox" id="a${u.id}" ${u.active?'checked':''}></td><td><button onclick="saveEmp('${u.id}')">Simpan</button> <button class="g" data-id="${u.id}" data-n="${esc(u.name)}" onclick="resetPw(this.dataset.id,this.dataset.n)">Reset password</button></td></tr>`).join('')||'<tr><td class="m">Belum ada karyawan.</td></tr>'}</table></div>`}
 async function addCat(){const n=$('#nc').value.trim();if(!n)return;const r=await sb.from('categories').insert({name:n});if(r.error)alert('Gagal: '+r.error.message);aEmp()}
 async function delCat(n){if(confirm('Hapus kategori "'+n+'" dari daftar? Karyawan yang sudah memakainya tetap tercatat.')){await sb.from('categories').delete().eq('name',n);aEmp()}}
+async function resetPw(id,nama){
+  if(!confirm('Reset password '+nama+'? Password lama tidak berlaku lagi.'))return;
+  const ch='ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789',b=crypto.getRandomValues(new Uint8Array(10));
+  const pw=[...b].map(x=>ch[x%ch.length]).join('');
+  const r=await sb.rpc('admin_set_password',{uid:id,pw});
+  if(r.error)return alert('Gagal: '+r.error.message);
+  $('#ac').insertAdjacentHTML('afterbegin',`<div class="card"><b>Password sementara untuk ${esc(nama)}</b><div style="font:20px monospace;user-select:all;margin:8px 0">${pw}</div><p class="m">Berikan ke karyawan lewat jalur pribadi, lalu minta dia menggantinya di Profil. Password ini hanya tampil sekali.</p><button class="g" onclick="navigator.clipboard.writeText('${pw}').then(()=>alert('Tersalin'))">Salin</button></div>`)}
 async function saveEmp(id){
   const r=await sb.from('profiles').update({name:$('#n'+id).value.trim(),kategori:$('#k'+id).value.trim()||null,pakai_fp:$('#f'+id).checked,active:$('#a'+id).checked}).eq('id',id);
   alert(r.error?'Gagal: '+r.error.message:'Tersimpan.')}
@@ -241,7 +273,9 @@ async function delHosp(id){if(confirm('Hapus RS ini?')){await sb.from('hospitals
 // ---------- mulai ----------
 const render=()=>!me?loginView():me.role==='admin'?adminView():empView();
 async function init(){
+  if(/GANTI/.test(SB_URL+SB_KEY))return app.innerHTML='<div class="card"><b>Kunci Supabase belum diisi.</b><p>Buka config.js lalu isi SB_URL dan SB_KEY dari Supabase > Project Settings > API.</p></div>';
   const {data:{session}}=await sb.auth.getSession();
+  if(session&&REC)return recoveryView();
   if(!session)return loginView();
   me=ls('me');
   if(navigator.onLine){const r=await sb.from('profiles').select('*').eq('id',session.user.id).single();if(r.data){me=r.data;ls('me',me)}}
